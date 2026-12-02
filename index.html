@@ -1085,10 +1085,10 @@
 
                 if (imgSrc) {
                     btn.setAttribute('material', {
-                        shader: 'flat',
                         src: imgSrc,
+                        color: '#0d0b0a',
                         transparent: true,
-                        alphaTest: 0.05
+                        alphaTest: 0.1,
                     });
                 } else {
                     btn.setAttribute('material', 'shader: flat; color: ' + d.cor);
