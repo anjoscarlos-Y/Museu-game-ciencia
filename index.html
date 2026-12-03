@@ -59,6 +59,43 @@
         // MENU INICIAL EM VR (A-Frame): funciona no desktop (mouse) e no óculos (laser).
         // O ambiente fica oculto e a locomoção travada enquanto o menu está aberto.
         // ==========================================
+
+        window.modalLeituraAberto = false;
+
+        function abrirModalPlaca(imgSrc, titulo, corBorda) {
+            if (!imgSrc || emSessaoXR()) return;
+            var modal = document.getElementById('modal-leitura-2d');
+            var caixa = document.getElementById('modal-caixa');
+            var imgEl = document.getElementById('modal-placa-img');
+            var titEl = document.getElementById('modal-placa-titulo');
+            var btnFechar = document.getElementById('modal-btn-fechar');
+            if (!modal || !imgEl) return;
+
+            var cor = corBorda || '#00fff2';
+            imgEl.src = imgSrc;
+            if (titEl) {
+                titEl.innerText = titulo || 'Visualização em Alta Definição';
+                titEl.style.color = cor;
+            }
+            if (caixa) caixa.style.borderColor = cor;
+            if (btnFechar) {
+                btnFechar.style.borderColor = cor;
+                btnFechar.style.color = cor;
+            }
+
+            window.modalLeituraAberto = true;
+            modal.style.display = 'flex';
+            atualizarTravaCamera();
+        }
+
+        function fecharModalPlaca() {
+            if (!window.modalLeituraAberto) return;
+            var modal = document.getElementById('modal-leitura-2d');
+            if (modal) modal.style.display = 'none';
+            window.modalLeituraAberto = false;
+            atualizarTravaCamera();
+        }
+
         window.menuInicialAberto = true;
 
         function emSessaoXR() {
@@ -87,7 +124,7 @@
             var cam = document.getElementById('camera-jogador');
             var scene = document.querySelector('a-scene');
             if (!cam || !scene) return;
-            var travar = window.menuInicialAberto && !emSessaoXR();
+            var travar = (window.menuInicialAberto || window.modalLeituraAberto) && !emSessaoXR();
             cam.setAttribute('look-controls', 'enabled', !travar);
             if (travar) {
                 var lc = cam.components && cam.components['look-controls'];
@@ -114,7 +151,12 @@
         document.addEventListener('fullscreenchange', sincronizarSaidaTelaCheia);
         document.addEventListener('webkitfullscreenchange', sincronizarSaidaTelaCheia);
         document.addEventListener('keydown', function (e) {
-            if (e.key !== 'Escape' || emSessaoXR()) return;
+            if (e.key !== 'Escape') return;
+            if (window.modalLeituraAberto) {
+                fecharModalPlaca();
+                return;
+            }
+            if (emSessaoXR()) return;
             if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
             var cheia = document.fullscreenElement || document.webkitFullscreenElement;
             if (cheia) {
@@ -228,7 +270,7 @@
                 window.addEventListener('keyup', (e) => { this.teclas[e.key.toLowerCase()] = false; });
             },
             tick: function (time, dt) {
-                if (!this.data.enabled || !this.cameraEl) return;
+                if (!this.data.enabled || !this.cameraEl || window.modalLeituraAberto) return;
                 var dtSeg = Math.min(dt, 100) / 1000;
                 var avancar = 0;
                 var lateral = 0;
@@ -290,6 +332,18 @@
                         }
                     }
                 }
+
+                var pequenoVisivel = this.vis > 0.95 && this.t < 0.02;
+                var grandeVisivel = this.vis > 0.95 && this.t > 0.995;
+                var noDesktop = !emSessaoXR();
+
+                this.grpPeq.object3D.visible = pequenoVisivel;
+                if (this.btnZoomPeq) this.btnZoomPeq.object3D.visible = pequenoVisivel && noDesktop;
+
+                this.grpGrande.object3D.visible = grandeVisivel;
+                this.grpTexto.object3D.visible = grandeVisivel;
+                if (this.grpZoomGrande) this.grpZoomGrande.object3D.visible = grandeVisivel && noDesktop;
+
             }
         });
 
@@ -1375,6 +1429,15 @@
                     if (self.vis > 0.9 && self.t < 0.05) self.expandir();
                 });
 
+                // INSERIR ESTE BLOCO: Botão de Leitura 2D na Placa Pequena
+                this.btnZoomPeq = null;
+                if (d.imagemPequena) {
+                    var btnZoomPeqX = -W * 0.355;
+                    this.btnZoomPeq = this.criarBotaoZoom(this.grpPeq, 'AMPLIAR TELA', 0.62, btnMaisH, 0.055, btnZoomPeqX.toFixed(3) + ' ' + btnMaisY.toFixed(3) + ' 0.04', function () {
+                        if (self.vis > 0.9 && self.t < 0.05) abrirModalPlaca(d.imagemPequena, d.titulo, d.cor);
+                    });
+                }
+
                 var u = 0.4195, v = -0.4510, phi = u * this.arcoRad;
                 this.superficie(u, v, 1, 0.04, this.tmp);
                 this.grpGrande = mk('a-entity', {
@@ -1404,7 +1467,62 @@
                 this.btnMenos = this.criarBotao(this.grpGrande, 'VOLTAR', d.imgBtnMenos, btnMenosW, btnMenosH, 0.1, '0 0 0', function () {
                     if (self.t > 0.95) self.colapsar();
                 });
+
+                // INSERIR ESTE BLOCO: Botão de Leitura 2D na Placa Curva
+                this.grpZoomGrande = null;
+                if (d.imagem) {
+                    var uZ = -0.385, vZ = -0.4510, phiZ = uZ * this.arcoRad;
+                    this.superficie(uZ, vZ, 1, 0.04, this.tmp);
+                    this.grpZoomGrande = mk('a-entity', {
+                        position: this.tmp[0].toFixed(3) + ' ' + this.tmp[1].toFixed(3) + ' ' + this.tmp[2].toFixed(3),
+                        rotation: '0 ' + (d.rotCurva - phiZ * 180 / Math.PI).toFixed(3) + ' 0', visible: 'false'
+                    }, this.el);
+                    this.criarBotaoZoom(this.grpZoomGrande, 'LER EM TELA CHEIA', 1.15, btnMenosH, 0.08, '0 0 0', function () {
+                        if (self.t > 0.95) abrirModalPlaca(d.imagem, (d.tituloCurva || d.titulo), d.cor);
+                    });
+                }
             },
+
+            criarBotaoZoom: function (pai, rotulo, w, h, fonte, pos, aoClicar) {
+                var d = this.data;
+                var wrap = document.createElement('a-entity');
+                wrap.setAttribute('position', pos);
+
+                var borda = document.createElement('a-plane');
+                borda.setAttribute('width', (w + 0.03).toFixed(3));
+                borda.setAttribute('height', (h + 0.03).toFixed(3));
+                borda.setAttribute('position', '0 0 -0.004');
+                borda.setAttribute('material', 'shader: flat; color: ' + d.cor);
+                wrap.appendChild(borda);
+
+                var btn = document.createElement('a-plane');
+                btn.setAttribute('width', w.toFixed(3));
+                btn.setAttribute('height', h.toFixed(3));
+                btn.setAttribute('material', 'shader: flat; color: #0c0c18');
+                btn.classList.add('interactable');
+
+                var txt = document.createElement('a-entity');
+                txt.setAttribute('troika-text', 'value: ' + rotulo + '; color: ' + d.cor + '; align: center; fontSize: ' + fonte + '; maxWidth: ' + (w - 0.04));
+                txt.setAttribute('position', '0 0 0.01');
+                btn.appendChild(txt);
+
+                btn.addEventListener('click', aoClicar);
+                btn.addEventListener('mouseenter', function () {
+                    btn.setAttribute('material', 'color', d.cor);
+                    txt.setAttribute('troika-text', 'color', '#05010f');
+                    wrap.setAttribute('scale', '1.06 1.06 1.06');
+                });
+                btn.addEventListener('mouseleave', function () {
+                    btn.setAttribute('material', 'color', '#0c0c18');
+                    txt.setAttribute('troika-text', 'color', d.cor);
+                    wrap.setAttribute('scale', '1 1 1');
+                });
+
+                wrap.appendChild(btn);
+                pai.appendChild(wrap);
+                return wrap;
+            },
+
             criarBotao: function (pai, rotulo, imgSrc, w, h, fonte, pos, aoClicar) {
                 var d = this.data;
                 var btn = document.createElement('a-plane');
@@ -2317,6 +2435,19 @@
 <body>
     <div id="coord-display" style="position:fixed; top:15px; left:15px; z-index:9999; background:rgba(0,0,0,0.8); color:#00fff2; padding:10px 15px; border:1px solid #00fff2; border-radius:6px; font-family:monospace; font-size:14px; pointer-events:none; text-shadow: 0 0 5px #00fff2;">
         X: 0.000 | Y: 0.000 | Z: 0.000
+    </div>
+
+    <!-- INSERIR ESTE BLOCO AQUI: MODAL DE LEITURA 2D (APENAS DESKTOP) -->
+    <div id="modal-leitura-2d" onclick="if (event.target === this) fecharModalPlaca();" style="position:fixed; inset:0; z-index:10000; display:none; align-items:center; justify-content:center; background:rgba(3, 1, 10, 0.88); backdrop-filter:blur(6px); padding:2rem; font-family:Arial, Helvetica, sans-serif;">
+        <div id="modal-caixa" style="position:relative; max-width:min(1150px, 92vw); max-height:90vh; background:#06060f; border:2px solid #00fff2; border-radius:10px; padding:1rem; display:flex; flex-direction:column; gap:0.75rem; box-shadow:0 0 30px rgba(0, 0, 0, 0.9);">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:1rem;">
+                <span id="modal-placa-titulo" style="color:#00fff2; font-size:1rem; font-weight:bold; letter-spacing:0.04em; text-transform:uppercase;"></span>
+                <button id="modal-btn-fechar" onclick="fecharModalPlaca()" style="cursor:pointer; background:#0c0c18; border:1.5px solid #00fff2; color:#00fff2; padding:0.45rem 1rem; border-radius:6px; font-size:0.9rem; font-weight:bold; letter-spacing:0.05em;">✕ FECHAR (ESC)</button>
+            </div>
+            <div style="overflow:auto; display:flex; align-items:center; justify-content:center;">
+                <img id="modal-placa-img" src="" alt="Placa ampliada" style="max-width:100%; max-height:78vh; width:auto; height:auto; border-radius:6px; display:block;">
+            </div>
+        </div>
     </div>
 
     <a-scene cursor="rayOrigin: mouse" raycaster="objects: .interactable" renderer="antialias: true; colorManagement: true" background="color: #05010f" webxr="referenceSpaceType: local-floor">
