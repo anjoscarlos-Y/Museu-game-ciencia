@@ -290,6 +290,20 @@
         });
 
         // ==========================================
+        // COMPONENTE: BOTÃO "X" (CONTROLE ESQUERDO) PARA SAIR DO VR
+        // ==========================================
+        AFRAME.registerComponent('botao-x-sair-vr', {
+            init: function () {
+                var sceneEl = this.el.sceneEl;
+                this.el.addEventListener('xbuttondown', function () {
+                    if (emSessaoXR() && sceneEl && sceneEl.exitVR) {
+                        sceneEl.exitVR();
+                    }
+                });
+            }
+        });
+
+        // ==========================================
         // COMPONENTE: VINHETA DE CONFORTO (REDUÇÃO DA VISÃO PERIFÉRICA)
         // ==========================================
         function criarTexturaVinheta() {
@@ -1490,7 +1504,7 @@
                 var centro = this.el;
                 
                 this.corApagada = '#222233'; 
-                this.corCoroa = '#ffee00';
+                this.corCoroa = dimCor('#ffee00', 0.6);
                 this.lightsOutState = new Array(10).fill(false);
                 this.terminalStep = 0; 
                 this.senhas = ["1", "2", "3", "4"];
@@ -1542,6 +1556,7 @@
                 cupulaPrincipal.setAttribute('material', 'side: back; roughness: 1');
                 cupulaPrincipal.setAttribute('theta-length', anguloBaseGraus.toFixed(3));
                 cupulaPrincipal.setAttribute('segments-width', '10');
+                cupulaPrincipal.setAttribute('segments-height', '8');
                 centro.appendChild(cupulaPrincipal);
 
                 var aroHorizontal = document.createElement('a-torus');
@@ -1551,6 +1566,7 @@
                 aroHorizontal.setAttribute('material', 'shader: flat; color: ' + this.corApagada);
                 aroHorizontal.setAttribute('rotation', '90 0 0'); 
                 aroHorizontal.setAttribute('segments-tubular', '10');
+                aroHorizontal.setAttribute('segments-radial', '6');
                 centro.appendChild(aroHorizontal);
 
                 var distY1 = distYOculus / 3; 
@@ -1563,6 +1579,7 @@
                 aroInt1.setAttribute('material', 'shader: flat; color: ' + this.corApagada);
                 aroInt1.setAttribute('rotation', '90 0 0');
                 aroInt1.setAttribute('segments-tubular', '10');
+                aroInt1.setAttribute('segments-radial', '6');
                 centro.appendChild(aroInt1);
 
                 var distY2 = (distYOculus / 3) * 2; 
@@ -1575,6 +1592,7 @@
                 aroInt2.setAttribute('material', 'shader: flat; color: ' + this.corApagada);
                 aroInt2.setAttribute('rotation', '90 0 0');
                 aroInt2.setAttribute('segments-tubular', '10');
+                aroInt2.setAttribute('segments-radial', '6');
                 centro.appendChild(aroInt2);
 
                 var anelCentral = document.createElement('a-torus');
@@ -1584,6 +1602,7 @@
                 anelCentral.setAttribute('material', 'shader: flat; color: ' + this.corApagada);
                 anelCentral.setAttribute('rotation', '90 0 0');
                 anelCentral.setAttribute('segments-tubular', '10');
+                anelCentral.setAttribute('segments-radial', '6');
                 centro.appendChild(anelCentral);
 
                 this.aneisCupula.push(aroHorizontal);
@@ -1612,6 +1631,7 @@
                     exedraParede.setAttribute('theta-length', '180');  
                     exedraParede.setAttribute('material', 'side: double; color: #030008; roughness: 0.9');
                     exedraParede.setAttribute('open-ended', 'true');
+                    exedraParede.setAttribute('segments-radial', '12');
                     grupoArq.appendChild(exedraParede);
 
                     var exedraCupula = document.createElement('a-sphere');
@@ -1623,6 +1643,8 @@
                     exedraCupula.setAttribute('phi-length', '180');
                     exedraCupula.setAttribute('rotation', '0 180 0');
                     exedraCupula.setAttribute('material', 'color: #05010f; roughness: 0.9; side: double');
+                    exedraCupula.setAttribute('segments-width', '12');
+                    exedraCupula.setAttribute('segments-height', '8');
                     grupoArq.appendChild(exedraCupula);
 
                     var tituloGeracao = (i === 9) ? 'TERMINAL' : conteudo.sala.toUpperCase();
@@ -1640,18 +1662,21 @@
                     var pilarDir = document.createElement('a-cylinder');
                     pilarDir.setAttribute('position', pX.toFixed(3) + ' ' + (alturaAro / 2).toFixed(3) + ' 0');
                     pilarDir.setAttribute('radius', '0.35'); pilarDir.setAttribute('height', alturaAro.toFixed(3));
-                    pilarDir.setAttribute('material', 'shader: flat; color: ' + corGrossa);
+                    pilarDir.setAttribute('material', 'shader: flat; color: ' + corGrossa);                    
+                    pilarDir.setAttribute('segments-radial', '12');
                     grupoArq.appendChild(pilarDir);
 
                     var baseDir = document.createElement('a-cylinder');
                     baseDir.setAttribute('position', pX.toFixed(3) + ' 0.5 0');
                     baseDir.setAttribute('radius', '0.5'); baseDir.setAttribute('height', '1');
-                    baseDir.setAttribute('color', '#0c0c18');
+                    baseDir.setAttribute('color', '#0c0c18');                    
+                    baseDir.setAttribute('segments-radial', '12');
                     grupoArq.appendChild(baseDir);
 
                     var arcoEntrada = document.createElement('a-torus');
                     arcoEntrada.setAttribute('position', '0 ' + alturaImposta + ' 0');
                     arcoEntrada.setAttribute('radius', pX.toFixed(3)); arcoEntrada.setAttribute('radius-tubular', '0.1');
+                    arcoEntrada.setAttribute('segments-tubular', '18'); arcoEntrada.setAttribute('segments-radial', '6');
                     arcoEntrada.setAttribute('arc', '180'); arcoEntrada.setAttribute('material', 'shader: flat; color: ' + corGrossa);
                     grupoArq.appendChild(arcoEntrada);
 
@@ -1659,13 +1684,15 @@
                     cornija.setAttribute('position', '0 ' + alturaImposta + ' 0');
                     cornija.setAttribute('radius', (pX - 0.05).toFixed(3)); cornija.setAttribute('radius-tubular', '0.05');
                     cornija.setAttribute('arc', '180'); cornija.setAttribute('rotation', '-90 0 0');
+                    cornija.setAttribute('segments-tubular', '18'); cornija.setAttribute('segments-radial', '6');
                     cornija.setAttribute('material', 'shader: flat; color: ' + corGrossa);
                     grupoArq.appendChild(cornija);
 
                     var faixaDir = document.createElement('a-cylinder');
                     faixaDir.setAttribute('position', pX.toFixed(3) + ' ' + (alturaAro / 2).toFixed(3) + ' 0.05');
                     faixaDir.setAttribute('radius', '0.1'); faixaDir.setAttribute('height', alturaAro.toFixed(3));
-                    faixaDir.setAttribute('material', 'shader: flat; color: ' + corGrossa);
+                    faixaDir.setAttribute('material', 'shader: flat; color: ' + corGrossa);                    
+                    faixaDir.setAttribute('segments-radial', '8');
                     grupoArq.appendChild(faixaDir);
 
                     var elevBaseGraus = 90 - anguloBaseGraus;
@@ -1679,7 +1706,8 @@
                     arcoNervura.setAttribute('arc', arcoGrausNervura.toFixed(2)); 
                     arcoNervura.setAttribute('rotation', '0 72 ' + elevBaseGraus.toFixed(3));
                     arcoNervura.setAttribute('material', 'shader: flat; color: ' + corGrossa);
-                    arcoNervura.setAttribute('segments-tubular', '42');
+                    arcoNervura.setAttribute('segments-tubular', '8');
+                    arcoNervura.setAttribute('segments-radial', '6');
                     grupoArq.appendChild(arcoNervura);
                     ala.appendChild(grupoArq);
 
@@ -1688,24 +1716,19 @@
                     exedraChao.setAttribute('radius', pX.toFixed(3));
                     exedraChao.setAttribute('rotation', '-90 0 0');
                     exedraChao.setAttribute('piso-neon', 'cor: ' + this.corApagada + '; repeat: 4 4');
+                    exedraChao.setAttribute('segments-radial', '24');
                     ala.appendChild(exedraChao);
 
                     var raioPlataforma = pX; 
                     var alturaPlataforma = 0.1; 
-                    
-                    var plataformaChao = document.createElement('a-cylinder');
-                    plataformaChao.setAttribute('position', '0 ' + (alturaPlataforma / 2).toFixed(3) + ' ' + pZ);
-                    plataformaChao.setAttribute('radius', raioPlataforma.toFixed(3));
-                    plataformaChao.setAttribute('height', alturaPlataforma.toFixed(3));
-                    plataformaChao.setAttribute('material', 'color: #0c0c18; roughness: 0.8');
-                    ala.appendChild(plataformaChao);
 
                     var bordaPlataforma = document.createElement('a-torus');
                     bordaPlataforma.setAttribute('position', '0 ' + alturaPlataforma.toFixed(3) + ' ' + pZ);
                     bordaPlataforma.setAttribute('radius', raioPlataforma.toFixed(3));
-                    bordaPlataforma.setAttribute('radius-tubular', '0.03');
+                    bordaPlataforma.setAttribute('radius-tubular', '0.015');
                     bordaPlataforma.setAttribute('rotation', '90 0 0');
                     bordaPlataforma.setAttribute('material', 'shader: flat; color: ' + this.corApagada);
+                    bordaPlataforma.setAttribute('segments-tubular', '24'); bordaPlataforma.setAttribute('segments-radial', '6');
                     ala.appendChild(bordaPlataforma);
 
                     var listraNeon = document.createElement('a-cylinder');
@@ -1715,6 +1738,7 @@
                     listraNeon.setAttribute('theta-start', '90'); listraNeon.setAttribute('theta-length', '180');
                     listraNeon.setAttribute('material', 'shader: flat; color: ' + this.corApagada + '; side: double');
                     listraNeon.setAttribute('open-ended', 'true');
+                    listraNeon.setAttribute('segments-radial', '12');
                     ala.appendChild(listraNeon);
 
                     var zBordaMonumento = -(raioRotunda * 0.16); 
@@ -1725,16 +1749,16 @@
                     totemBotao.setAttribute('rotation', '0 180 0'); 
                     
                     var baseTotem = document.createElement('a-cylinder');
-                    baseTotem.setAttribute('radius', '0.3'); baseTotem.setAttribute('height', '0.08'); baseTotem.setAttribute('position', '0 0.04 0'); baseTotem.setAttribute('color', '#080810');
+                    baseTotem.setAttribute('radius', '0.3'); baseTotem.setAttribute('height', '0.08'); baseTotem.setAttribute('position', '0 0.04 0'); baseTotem.setAttribute('color', '#080810'); baseTotem.setAttribute('segments-radial', '12');
                     totemBotao.appendChild(baseTotem);
                     
                     var anelBaseTotem = document.createElement('a-torus');
                     anelBaseTotem.setAttribute('radius', '0.3'); anelBaseTotem.setAttribute('radius-tubular', '0.01'); anelBaseTotem.setAttribute('position', '0 0.08 0'); anelBaseTotem.setAttribute('rotation', '90 0 0'); 
-                    anelBaseTotem.setAttribute('material', 'shader: flat; color: ' + this.corApagada);
+                    anelBaseTotem.setAttribute('material', 'shader: flat; color: ' + this.corApagada); anelBaseTotem.setAttribute('segments-tubular', '16'); anelBaseTotem.setAttribute('segments-radial', '6');
                     totemBotao.appendChild(anelBaseTotem);
                     
                     var corpoTotem = document.createElement('a-cylinder');
-                    corpoTotem.setAttribute('radius', '0.22'); corpoTotem.setAttribute('height', '1.1'); corpoTotem.setAttribute('position', '0 0.63 0'); corpoTotem.setAttribute('color', '#12121f');
+                    corpoTotem.setAttribute('radius', '0.22'); corpoTotem.setAttribute('height', '1.1'); corpoTotem.setAttribute('position', '0 0.63 0'); corpoTotem.setAttribute('color', '#12121f'); corpoTotem.setAttribute('segments-radial', '12');
                     totemBotao.appendChild(corpoTotem);
 
                     var faixaTotem = document.createElement('a-plane');
@@ -1746,18 +1770,18 @@
                     cabecaTotem.setAttribute('position', '0 1.18 0'); cabecaTotem.setAttribute('rotation', '-20 180 0'); 
                     
                     var cilindroCabeca = document.createElement('a-cylinder');
-                    cilindroCabeca.setAttribute('radius', '0.22'); cilindroCabeca.setAttribute('height', '0.15'); cilindroCabeca.setAttribute('color', '#0c0c18');
+                    cilindroCabeca.setAttribute('radius', '0.22'); cilindroCabeca.setAttribute('height', '0.15'); cilindroCabeca.setAttribute('color', '#0c0c18'); cilindroCabeca.setAttribute('segments-radial', '12');
                     cabecaTotem.appendChild(cilindroCabeca);
 
                     var aroBotao = document.createElement('a-torus');
                     aroBotao.setAttribute('radius', '0.22'); aroBotao.setAttribute('radius-tubular', '0.015'); aroBotao.setAttribute('position', '0 0.075 0'); aroBotao.setAttribute('rotation', '90 0 0');
-                    aroBotao.setAttribute('material', 'shader: flat; color: #333');
+                    aroBotao.setAttribute('material', 'shader: flat; color: #333'); aroBotao.setAttribute('segments-tubular', '16'); aroBotao.setAttribute('segments-radial', '6');
                     aroBotao.setAttribute('animation__pulse', 'property: material.color; from: #111; to: ' + corNeon + '; dir: alternate; loop: true; dur: 1200; easing: easeInOutSine');
                     cabecaTotem.appendChild(aroBotao);
 
                     var botaoFisico = document.createElement('a-cylinder');
                     botaoFisico.classList.add('interactable'); 
-                    botaoFisico.setAttribute('radius', '0.16'); botaoFisico.setAttribute('height', '0.06'); botaoFisico.setAttribute('position', '0 0.08 0');
+                    botaoFisico.setAttribute('radius', '0.16'); botaoFisico.setAttribute('height', '0.06'); botaoFisico.setAttribute('position', '0 0.08 0'); botaoFisico.setAttribute('segments-radial', '12');
                     botaoFisico.setAttribute('material', 'shader: flat; color: ' + this.corApagada);
                     
                     botaoFisico.addEventListener('click', (function(idx) {
@@ -2303,12 +2327,12 @@
             <a-entity salas-geracao></a-entity>
 
             <a-entity position="0 0 0">
-                <a-cylinder position="0 0.25 0" radius="3.2" height="0.5" color="#0c0c18"></a-cylinder>
-                <a-torus position="0 0.5 0" rotation="90 0 0" radius="3.2" radius-tubular="0.05" material="shader: flat; color: #00fff2"></a-torus>
-                <a-cylinder position="0 1.8 0" radius="0.35" height="2.6" color="#12121f"></a-cylinder>
+                <a-cylinder position="0 0.25 0" radius="3.2" height="0.5" segments-tubular="18" color="#0c0c18"></a-cylinder>
+                <a-torus position="0 0.5 0" rotation="90 0 0" radius="3.2" radius-tubular="0.03" segments-tubular="20" segments-radial="6" material="shader: flat; color: #00fff2"></a-torus>
+                <a-cylinder position="0 1.8 0" radius="0.35" height="2.6" segments-tubular="18" color="#12121f"></a-cylinder>
                 <a-entity position="0 3.6 0" animation="property: rotation; to: 0 360 0; loop: true; dur: 14000; easing: linear">
                     <a-box width="0.9" height="0.9" depth="0.9" material="shader: flat; color: #ff00a0"></a-box>
-                    <a-torus radius="1.1" radius-tubular="0.04" rotation="70 0 0" material="shader: flat; color: #00fff2"></a-torus>
+                    <a-torus radius="1.1" radius-tubular="0.04" rotation="70 0 0" segments-tubular="20" segments-radial="6" material="shader: flat; color: #00fff2"></a-torus>
                 </a-entity>
             </a-entity>
 
@@ -2400,7 +2424,7 @@
                 <a-plane id="vinheta" vinheta-conforto="opacidadeMax: 0.82" position="0 0 -0.22" width="0.8" height="0.8"></a-plane>
                 <a-ring id="mouse-cursor" mouse-cursor-tracker radius-inner="0.015" radius-outer="0.025" color="#00fff2" material="shader: flat; opacity: 0.8"></a-ring>
             </a-camera>
-            <a-entity laser-controls="hand: left" raycaster="far: 10; objects: .interactable" line="color: #00fff2; opacity: 0.6"></a-entity>
+            <a-entity id="controle-esquerdo" botao-x-sair-vr laser-controls="hand: left" raycaster="far: 10; objects: .interactable" line="color: #00fff2; opacity: 0.6"></a-entity>
             <a-entity laser-controls="hand: right" raycaster="far: 10; objects: .interactable" line="color: #ff00a0; opacity: 0.6"></a-entity>
         </a-entity>
 
