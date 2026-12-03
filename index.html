@@ -70,13 +70,16 @@
 
         function aplicarAlturaCamera() {
             var cam = document.getElementById('camera-jogador');
+
             if (!cam) return;
-            if (emSessaoXR()) {
+            var noVR = (typeof forcarModo === 'boolean') ? forcarModo : emSessaoXR();
+            if (noVR) {
                 cam.setAttribute('position', '0 0 0');
                 cam.setAttribute('camera', 'userHeight', 0);
             } else {
                 cam.setAttribute('position', '0 1.6 0');
                 cam.setAttribute('camera', 'userHeight', 1.6);
+                if (cam.object3D) cam.object3D.position.y = 1.6;
             }
         }
 
@@ -95,11 +98,12 @@
         document.addEventListener('enter-vr', function () {
             if (!emSessaoXR() && document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
             atualizarTravaCamera();
-            aplicarAlturaCamera();
+            aplicarAlturaCamera(emSessaoXR());
         });
         document.addEventListener('exit-vr', function () {
             atualizarTravaCamera();
-            aplicarAlturaCamera();
+            aplicarAlturaCamera(false); // força imediatamente a altura de 1.6m do navegador
+            setTimeout(function () { aplicarAlturaCamera(false); }, 60); // garante após o WebXR soltar a pose
         });
 
         function sincronizarSaidaTelaCheia() {
@@ -298,6 +302,7 @@
                 this.el.addEventListener('xbuttondown', function () {
                     if (emSessaoXR() && sceneEl && sceneEl.exitVR) {
                         sceneEl.exitVR();
+                        setTimeout(function () { aplicarAlturaCamera(false); }, 60);
                     }
                 });
             }
