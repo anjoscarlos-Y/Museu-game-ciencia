@@ -61,9 +61,6 @@
         // ==========================================
         window.menuInicialAberto = true;
 
-        // true só dentro de uma sessão WebXR real (óculos/emulador). No PC, o botão de tela cheia do
-        // A-Frame também liga o estado 'vr-mode', mas SEM sessão XR — por isso 'vr-mode' não serve
-        // para distinguir óculos de computador.
         function emSessaoXR() {
             var sc = document.querySelector('a-scene');
             if (!sc) return false;
@@ -71,25 +68,18 @@
             return !!(sc.renderer && sc.renderer.xr && sc.renderer.xr.isPresenting);
         }
 
-        // ALTURA DA CÂMERA
-        // No PC a câmera fica na altura dos olhos de uma pessoa em pé (1,6 m).
-        // No óculos VR a altura NÃO é fixada pelo código: vem do próprio rastreamento da cabeça
-        // (referência 'local-floor', o chão é o nível 0 definido no óculos). Assim quem joga sentado
-        // tem os olhos na altura real da cabeça, sem depender da altura da pessoa.
         function aplicarAlturaCamera() {
             var cam = document.getElementById('camera-jogador');
             if (!cam) return;
             if (emSessaoXR()) {
                 cam.setAttribute('position', '0 0 0');
-                cam.setAttribute('camera', 'userHeight', 0);   // sem offset extra de altura
+                cam.setAttribute('camera', 'userHeight', 0);
             } else {
                 cam.setAttribute('position', '0 1.6 0');
                 cam.setAttribute('camera', 'userHeight', 1.6);
             }
         }
 
-        // Trava a rotação da câmera (mouse) enquanto o menu está aberto. No óculos a cabeça
-        // não pode ser travada (e não deve), então dentro do VR o controle volta ao normal.
         function atualizarTravaCamera() {
             var cam = document.getElementById('camera-jogador');
             var scene = document.querySelector('a-scene');
@@ -103,7 +93,6 @@
             }
         }
         document.addEventListener('enter-vr', function () {
-            // Tela cheia no PC: garante que nenhum bloqueio de ponteiro "prenda" o ESC
             if (!emSessaoXR() && document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
             atualizarTravaCamera();
             aplicarAlturaCamera();
@@ -113,8 +102,6 @@
             aplicarAlturaCamera();
         });
 
-        // Mantém o A-Frame sincronizado quando a tela cheia termina por fora (ESC do navegador):
-        // sem isso o estado 'vr-mode' pode ficar ligado e a interface "presa" em tela cheia.
         function sincronizarSaidaTelaCheia() {
             var sc = document.querySelector('a-scene');
             var cheia = document.fullscreenElement || document.webkitFullscreenElement;
@@ -122,7 +109,6 @@
         }
         document.addEventListener('fullscreenchange', sincronizarSaidaTelaCheia);
         document.addEventListener('webkitfullscreenchange', sincronizarSaidaTelaCheia);
-        // ESC também solta o ponteiro e sai da tela cheia (caso o navegador entregue o evento à página)
         document.addEventListener('keydown', function (e) {
             if (e.key !== 'Escape' || emSessaoXR()) return;
             if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
@@ -133,13 +119,12 @@
             }
         });
 
-        // Devolve a câmera e o rig ao estado inicial (usado ao voltar para a seleção de modo).
         function reiniciarCamera() {
             var rig = document.getElementById('rig');
             var cam = document.getElementById('camera-jogador');
             if (rig) {
                 rig.setAttribute('scale', '1 1 1');
-                rig.setAttribute('movement-controls', 'speed', 0.2);
+                rig.setAttribute('locomocao-frente', 'velocidade', 1.3);
             }
             if (cam) {
                 aplicarAlturaCamera();
@@ -159,29 +144,25 @@
             var rig = document.getElementById('rig');
             if (menu) menu.object3D.visible = true;
             if (amb) amb.object3D.visible = false;
-            if (rig) rig.setAttribute('movement-controls', 'enabled', false);
+            if (rig) rig.setAttribute('locomocao-frente', 'enabled', false);
             atualizarTravaCamera();
         }
 
         function iniciarAmbiente(modo) {
             if (!window.menuInicialAberto) return;
             window.menuInicialAberto = false;
-            // O blink escurece a tela; a troca de cena acontece durante o escuro.
             teleportarComBlink(0, 0, 8 * window.ESCALA_MUNDO, 0, function () {
                 var menu = document.getElementById('menu-inicial-vr');
                 var amb = document.getElementById('ambiente-museu');
                 var rig = document.getElementById('rig');
                 if (menu) menu.object3D.visible = false;
                 if (amb) amb.object3D.visible = true;
-                if (rig) rig.setAttribute('movement-controls', 'enabled', true);
+                if (rig) rig.setAttribute('locomocao-frente', 'enabled', true);
                 atualizarTravaCamera();
                 if (modo === 'visitar') liberarAcessoDireto();
             });
         }
 
-        // Botão do menu (aparência do HUD antigo): fundo escuro, borda e texto na cor do modo;
-        // no hover o fundo se preenche com a cor e o texto escurece.
-        // Uso: <a-plane class="interactable" botao-modo="modo: visitar; cor: #00fff2"> + texto filho.
         AFRAME.registerComponent('botao-modo', {
             schema: { modo: { type: 'string' }, cor: { default: '#00fff2' } },
             init: function () {
@@ -199,8 +180,6 @@
             }
         });
 
-        // Logo sem distorção: lê a proporção real da imagem e encaixa (com fundo branco) numa
-        // caixa máxima. Filhos esperados: .logo-fundo (plano branco) e .logo-imagem (a-image).
         AFRAME.registerComponent('logo-proporcional', {
             schema: { larguraMax: { default: 1.8 }, alturaMax: { default: 0.85 }, margem: { default: 0.08 }, asset: { default: '#logo-mgc' } },
             init: function () {
@@ -216,6 +195,357 @@
                 };
                 if (asset && asset.complete && asset.naturalWidth) ajustar();
                 else if (asset) asset.addEventListener('load', ajustar);
+            }
+        });
+
+        // ==========================================
+        // COMPONENTE: LOCOMOÇÃO CONFORTÁVEL (VR E PC)
+        // - Frente: velocidade constante calibrada (1.3 m/s)
+        // - Lateral: 1/10 da velocidade frontal (0.13 m/s) para ajuste fino de leitura
+        // - Trás (ré): 1/20 da velocidade frontal (0.065 m/s) para ajuste de posição
+        // ==========================================
+        AFRAME.registerComponent('locomocao-frente', {
+            schema: {
+                enabled: { default: false },
+                velocidade: { default: 1.3 },     // m/s frontal (1.2 a 1.4 m/s ideal na literatura)
+                fatorLateral: { default: 0.1 },   // 1/10 da velocidade frontal para ajustes laterais
+                fatorRe: { default: 0.05 },       // 1/20 da velocidade frontal para ajuste para trás
+                zonaMorta: { default: 0.25 }      // ignora micro-toques acidentais no analógico
+            },
+            init: function () {
+                this.cameraEl = document.querySelector('#camera-jogador');
+                this.frente = new THREE.Vector3();
+                this.direita = new THREE.Vector3();
+                this.up = new THREE.Vector3(0, 1, 0);
+                this.quat = new THREE.Quaternion();
+                this.teclas = {};
+
+                window.addEventListener('keydown', (e) => { this.teclas[e.key.toLowerCase()] = true; });
+                window.addEventListener('keyup', (e) => { this.teclas[e.key.toLowerCase()] = false; });
+            },
+            tick: function (time, dt) {
+                if (!this.data.enabled || !this.cameraEl) return;
+                var dtSeg = Math.min(dt, 100) / 1000;
+                var avancar = 0;
+                var lateral = 0;
+
+                // 1) Leitura exclusiva do controle ESQUERDO em WebXR
+                var xrSession = this.el.sceneEl.xrSession;
+                if (xrSession && xrSession.inputSources) {
+                    for (var i = 0; i < xrSession.inputSources.length; i++) {
+                        var src = xrSession.inputSources[i];
+                        if (src.handedness === 'left' && src.gamepad && src.gamepad.axes) {
+                            var axes = src.gamepad.axes;
+                            var eixoX = axes.length >= 4 ? axes[2] : axes[0];
+                            var eixoY = axes.length >= 4 ? axes[3] : axes[1];
+
+                            // Frente (Y negativo) = 1.0 | Ré (Y positivo) = 1/20 (fatorRe)
+                            if (eixoY < -this.data.zonaMorta) {
+                                avancar = 1;
+                            } else if (eixoY > this.data.zonaMorta) {
+                                avancar = -this.data.fatorRe;
+                            }
+
+                            // Movimento lateral suave (1/10 da velocidade frontal)
+                            if (Math.abs(eixoX) > this.data.zonaMorta) {
+                                lateral = eixoX > 0 ? 1 : -1;
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                // 2) Mesma regra aplicada no teclado do PC
+                if (avancar === 0) {
+                    if (this.teclas['w'] || this.teclas['arrowup']) avancar = 1;
+                    else if (this.teclas['s'] || this.teclas['arrowdown']) avancar = -this.data.fatorRe;
+                }
+                if (lateral === 0) {
+                    if (this.teclas['d'] || this.teclas['arrowright']) lateral = 1;
+                    else if (this.teclas['a'] || this.teclas['arrowleft']) lateral = -1;
+                }
+
+                if (avancar !== 0 || lateral !== 0) {
+                    this.cameraEl.object3D.getWorldQuaternion(this.quat);
+                    this.frente.set(0, 0, -1).applyQuaternion(this.quat);
+                    this.frente.y = 0;
+                    if (this.frente.lengthSq() > 0.0001) {
+                        this.frente.normalize();
+                        if (avancar !== 0) {
+                            this.el.object3D.position.addScaledVector(
+                                this.frente,
+                                avancar * this.data.velocidade * dtSeg
+                            );
+                        }
+                        if (lateral !== 0) {
+                            this.direita.crossVectors(this.frente, this.up).normalize();
+                            this.el.object3D.position.addScaledVector(
+                                this.direita,
+                                lateral * (this.data.velocidade * this.data.fatorLateral) * dtSeg
+                            );
+                        }
+                    }
+                }
+            }
+        });
+
+        // ==========================================
+        // COMPONENTE: VINHETA DE CONFORTO (REDUÇÃO DA VISÃO PERIFÉRICA)
+        // ==========================================
+        function criarTexturaVinheta() {
+            var c = document.createElement('canvas');
+            c.width = 256;
+            c.height = 256;
+            var ctx = c.getContext('2d');
+            var grad = ctx.createRadialGradient(128, 128, 54, 128, 128, 128);
+            grad.addColorStop(0.0, 'rgba(0, 0, 0, 0)');
+            grad.addColorStop(0.55, 'rgba(0, 0, 0, 0)');
+            grad.addColorStop(0.82, 'rgba(0, 0, 0, 0.85)');
+            grad.addColorStop(1.0, 'rgba(0, 0, 0, 1)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 256, 256);
+            return c.toDataURL();
+        }
+
+        AFRAME.registerComponent('vinheta-conforto', {
+            schema: {
+                limiar: { default: 0.001 },      // ativa mesmo no recuo lento (0.065 m/s)
+                opacidadeMax: { default: 0.82 }, // intensidade do escurecimento periférico
+                suavizacao: { default: 8.0 }
+            },
+            init: function () {
+                this.posAnterior = new THREE.Vector3();
+                this.rig = document.querySelector('#rig');
+                if (this.rig) this.rig.object3D.getWorldPosition(this.posAnterior);
+                this.opacidadeAtual = 0;
+
+                this.el.setAttribute('material', {
+                    shader: 'flat',
+                    src: criarTexturaVinheta(),
+                    transparent: true,
+                    opacity: 0,
+                    depthTest: false,
+                    depthWrite: false
+                });
+                this.el.object3D.visible = false;
+            },
+            tick: function (time, dt) {
+                var mesh = this.el.getObject3D('mesh');
+                if (!this.rig || !mesh) return;
+
+                var posAtual = new THREE.Vector3();
+                this.rig.object3D.getWorldPosition(posAtual);
+                var deslocamento = posAtual.distanceTo(this.posAnterior);
+                this.posAnterior.copy(posAtual);
+
+                var emMovimento = deslocamento > this.data.limiar && deslocamento < 0.5;
+                var alvo = emMovimento ? this.data.opacidadeMax : 0;
+
+                var passo = Math.min((dt / 1000) * this.data.suavizacao, 1);
+                this.opacidadeAtual += (alvo - this.opacidadeAtual) * passo;
+
+                if (this.opacidadeAtual < 0.01) {
+                    this.el.object3D.visible = false;
+                    mesh.material.opacity = 0;
+                } else {
+                    this.el.object3D.visible = true;
+                    mesh.renderOrder = 998;
+                    mesh.material.opacity = this.opacidadeAtual;
+                }
+            }
+        });
+
+        // ==========================================
+        // COMPONENTE: COLISÃO DO AMBIENTE (ARQUITETURA + PEDESTAIS + CENTRO)
+        // Opera no espaço local de #ambiente-museu (escala 0.5), garantindo precisão exata:
+        // 1) Círculo central levemente maior que os botões de teleporte (raio 3.95 vs 3.50 dos totens)
+        // 2) Base dos 10 pilares entre as êxedras
+        // 3) Paredes curvas das êxedras (nichos)
+        // 4) Raio ergonômico ao redor dos pedestais (2.3 local ~ 1.15 m reais)
+        // ==========================================
+        window.PEDESTAIS_COLISAO = [];
+        AFRAME.registerComponent('colisao-ambiente', {
+            schema: {
+                raioCentro: { default: 3.95 },    // totens ficam a 3.5 do centro; 3.95 envolve todo o anel
+                raioPilar: { default: 0.85 },     // base dos pilares tem raio 0.5 + margem corporal
+                raioPedestal: { default: 2.30 },  // distância ergonômica para leitura das placas
+                margemParede: { default: 0.55 }   // margem de segurança das paredes das êxedras
+            },
+            init: function () {
+                this.cam = document.querySelector('#camera-jogador');
+                this.amb = document.querySelector('#ambiente-museu');
+                this.posCam = new THREE.Vector3();
+                this.posAmb = new THREE.Vector3();
+                this.novoMundo = new THREE.Vector3();
+
+                // Pré-calcula os 10 pilares e os 10 centros das êxedras no espaço local de #ambiente-museu
+                var R = 20.0;
+                var ang18 = 18 * Math.PI / 180;
+                this.pX = R * Math.sin(ang18);    // ~6.180 (raio da êxedra)
+                this.pZ = -(R * Math.cos(ang18)); // ~-19.021
+
+                this.pilares = [];
+                this.exedras = [];
+                for (var i = 0; i < 10; i++) {
+                    var rad = (i * 36) * Math.PI / 180;
+                    var cos = Math.cos(rad);
+                    var sin = Math.sin(rad);
+
+                    // Pilar direito da ala i (no espaço local da ala: x = pX, z = pZ)
+                    this.pilares.push({
+                        x: this.pX * cos + this.pZ * sin,
+                        z: -this.pX * sin + this.pZ * cos
+                    });
+
+                    // Centro da êxedra i (no espaço local da ala: x = 0, z = pZ)
+                    this.exedras.push({
+                        x: this.pZ * sin,
+                        z: this.pZ * cos
+                    });
+                }
+            },
+            tick: function () {
+                if (window.menuInicialAberto || !this.cam || !this.amb) return;
+
+                // Ignora colisão se o modo voo do desenvolvedor estiver ativo acima do piso
+                var vm = this.el.components && this.el.components['vertical-movement'];
+                if (vm && vm.active && this.el.object3D.position.y > 0.3) return;
+
+                this.cam.object3D.getWorldPosition(this.posCam);
+                this.posAmb.copy(this.posCam);
+                this.amb.object3D.worldToLocal(this.posAmb);
+
+                var x = this.posAmb.x;
+                var z = this.posAmb.z;
+                var distCentro = Math.sqrt(x * x + z * z);
+
+                // Se o visitante foi teleportado para as salas hexagonais externas (dist > 35), não aplica colisão do hub
+                if (distCentro > 35) return;
+
+                var alterou = false;
+
+                // 1) COLISÃO COM O CÍRCULO CENTRAL DOS BOTÕES DE TELEPORTE
+                if (distCentro < this.data.raioCentro) {
+                    if (distCentro < 0.0001) {
+                        x = 0;
+                        z = this.data.raioCentro;
+                    } else {
+                        var fCentro = this.data.raioCentro / distCentro;
+                        x *= fCentro;
+                        z *= fCentro;
+                    }
+                    alterou = true;
+                }
+
+                // 2) COLISÃO COM OS PEDESTAIS DOS CONSOLES
+                var rPed = this.data.raioPedestal;
+                var rPed2 = rPed * rPed;
+                for (var p = 0; p < window.PEDESTAIS_COLISAO.length; p++) {
+                    var ped = window.PEDESTAIS_COLISAO[p];
+                    if (!ped.object3D) continue;
+                    // Verifica se o grupo da ala está visível/aberto (scale > 0.5)
+                    var grpCont = ped.parent;
+                    if (grpCont && grpCont.object3D && grpCont.object3D.scale.x < 0.5) continue;
+
+                    // Converte ponto atual (x, z) para o espaço do pedestal
+                    this.novoMundo.set(x, this.posAmb.y, z);
+                    this.amb.object3D.localToWorld(this.novoMundo);
+                    ped.object3D.worldToLocal(this.novoMundo);
+
+                    var dxP = this.novoMundo.x;
+                    var dzP = this.novoMundo.z;
+                    var d2P = dxP * dxP + dzP * dzP;
+                    if (d2P < rPed2) {
+                        var dP = Math.sqrt(d2P);
+                        if (dP < 0.0001) {
+                            this.novoMundo.set(0, this.novoMundo.y, rPed);
+                        } else {
+                            var fP = rPed / dP;
+                            this.novoMundo.x *= fP;
+                            this.novoMundo.z *= fP;
+                        }
+                        ped.object3D.localToWorld(this.novoMundo);
+                        this.amb.object3D.worldToLocal(this.novoMundo);
+                        x = this.novoMundo.x;
+                        z = this.novoMundo.z;
+                        alterou = true;
+                    }
+                }
+
+                // 3) COLISÃO COM A BASE DOS 10 PILARES
+                var rPil = this.data.raioPilar;
+                var rPil2 = rPil * rPil;
+                for (var k = 0; k < 10; k++) {
+                    var pil = this.pilares[k];
+                    var dx = x - pil.x;
+                    var dz = z - pil.z;
+                    var d2 = dx * dx + dz * dz;
+                    if (d2 < rPil2) {
+                        var d = Math.sqrt(d2);
+                        if (d < 0.0001) {
+                            x = pil.x;
+                            z = pil.z + rPil;
+                        } else {
+                            var f = rPil / d;
+                            x = pil.x + dx * f;
+                            z = pil.z + dz * f;
+                        }
+                        alterou = true;
+                    }
+                }
+
+                // 4) COLISÃO COM AS PAREDES DAS ÊXEDRAS (NICHOS) E LIMITE DA ROTUNDA
+                var raioLimiteRotunda = Math.abs(this.pZ) - this.data.margemParede; // ~18.47
+                distCentro = Math.sqrt(x * x + z * z);
+
+                if (distCentro > raioLimiteRotunda) {
+                    // Verifica qual das 10 êxedras está mais próxima do visitante
+                    var melhorIdx = 0;
+                    var menorDistEx2 = Infinity;
+                    for (var e = 0; e < 10; e++) {
+                        var ex = this.exedras[e];
+                        var exDx = x - ex.x;
+                        var exDz = z - ex.z;
+                        var exD2 = exDx * exDx + exDz * exDz;
+                        if (exD2 < menorDistEx2) {
+                            menorDistEx2 = exD2;
+                            melhorIdx = e;
+                        }
+                    }
+
+                    // Só permite entrar na êxedra se as portas estiverem abertas (acessoTotal) ou se for a exêdra do terminal (idx 9)
+                    var genEl = document.querySelector('[gerador-de-salas]');
+                    var genComp = genEl && genEl.components && genEl.components['gerador-de-salas'];
+                    var exedraAberta = (melhorIdx === 9) || (genComp && genComp.terminalStep >= 4);
+
+                    if (!exedraAberta) {
+                        var fRot = raioLimiteRotunda / distCentro;
+                        x *= fRot;
+                        z *= fRot;
+                        alterou = true;
+                    } else {
+                        // Dentro do nicho semicircular: mantém dentro do raio da parede da êxedra (pX - margem)
+                        var exAlvo = this.exedras[melhorIdx];
+                        var dxEx = x - exAlvo.x;
+                        var dzEx = z - exAlvo.z;
+                        var distEx = Math.sqrt(dxEx * dxEx + dzEx * dzEx);
+                        var raioMaxEx = this.pX - this.data.margemParede;
+
+                        if (distEx > raioMaxEx) {
+                            var fEx = raioMaxEx / distEx;
+                            x = exAlvo.x + dxEx * fEx;
+                            z = exAlvo.z + dzEx * fEx;
+                            alterou = true;
+                        }
+                    }
+                }
+
+                if (alterou) {
+                    this.novoMundo.set(x, this.posAmb.y, z);
+                    this.amb.object3D.localToWorld(this.novoMundo);
+                    this.el.object3D.position.x += (this.novoMundo.x - this.posCam.x);
+                    this.el.object3D.position.z += (this.novoMundo.z - this.posCam.z);
+                }
             }
         });
 
@@ -248,7 +578,6 @@
                 });
             },
             tick: function () {
-                // Dentro do óculos o anel do mouse não existe (o laser dos controles faz o apontamento)
                 if (emSessaoXR()) {
                     this.el.object3D.visible = false;
                     return;
@@ -318,9 +647,6 @@
             }
         });
 
-        // alinharOlhar (opcional): no óculos, gira o rig para compensar a direção real da cabeça,
-        // de modo que o jogador chegue olhando exatamente para rotYGraus (ex.: de frente para o menu).
-        // No desktop o mesmo efeito vem de zerar o giro do mouse (look-controls).
         function teleportarComBlink(x, y, z, rotYGraus, aoTeleportar, alinharOlhar) {
             var rig = document.querySelector('#rig');
             var blink = document.querySelector('#blink');
@@ -332,9 +658,7 @@
                 var offsetX = 0;
                 var offsetZ = 0;
 
-                // giro final do rig (graus); com alinharOlhar no VR, desconta o heading da cabeça
                 var rotFinal = rotYGraus || 0;
-                var sceneEl = document.querySelector('a-scene');
                 if (alinharOlhar && cam && cam.object3D && emSessaoXR()) {
                     var eulCabeca = new THREE.Euler().setFromQuaternion(cam.object3D.quaternion, 'YXZ');
                     rotFinal = (rotYGraus || 0) - eulCabeca.y * 180 / Math.PI;
@@ -442,10 +766,6 @@
         // ==========================================
         // DADOS CURATORIAIS
         // ==========================================
-        // Modelo 3D do console (CC-BY 4.0 — Atari 2600 low poly console, por mismailsbasura,
-        // https://sketchfab.com/3d-models/atari-2600-low-poly-console-b1dff98350be4137be24695b04a199c8).
-        // Embutido como data URI para o arquivo continuar sendo um único .html autocontido.
-        
         var conteudosMuseu = [
             {
                 "sala": "1ª Geração",
@@ -905,7 +1225,6 @@
                 this.jogadorEl = document.querySelector('#camera-jogador');
             },
             tick: function () {
-                // el.painelRef = entidade com o componente 'painel-expansivel' deste pedestal
                 var ref = this.el.painelRef;
                 var painel = ref && ref.components && ref.components['painel-expansivel'];
                 if (!this.jogadorEl || !painel) return;
@@ -924,17 +1243,13 @@
                     painel.mostrar();
                 } else if (!dentroElipse && this.ativo) {
                     this.ativo = false;
-                    painel.ocultar(); // também recolhe a tela expandida
+                    painel.ocultar();
                 }
             }
         });
 
         // ==========================================
-        // PAINEL EXPANSIVEL: a tela pequena e a tela curva são o MESMO elemento.
-        // Estado 0 = placa plana pequena (título, texto e botão "Saiba mais") ao lado do pedestal.
-        // Estado 1 = painel curvo 16:9 na parede da exêdra, com a imagem do console e o botão "Ver menos".
-        // A malha é interpolada vértice a vértice entre as duas formas (plano -> cilindro).
-        // Todas as posições estão no espaço do grupo da exêdra (grupoCont).
+        // PAINEL EXPANSIVEL
         // ==========================================
         AFRAME.registerComponent('painel-expansivel', {
             schema: {
@@ -994,7 +1309,6 @@
                 this.mMoldura = criarMalha(matBase(new THREE.Color(d.cor), 0), 1);
                 this.mFundo = criarMalha(matBase(new THREE.Color('#06060f'), 0), 2);
 
-                // Textura da Placa Frontal 4:3
                 this.mImgPeq = null;
                 if (d.imagemPequena) {
                     var loaderP = new THREE.TextureLoader(); loaderP.setCrossOrigin('anonymous');
@@ -1005,7 +1319,6 @@
                     this.mImgPeq = criarMalha(matImgP, 3);
                 }
 
-                // Textura da Placa Curva 16:9
                 this.mImg = null;
                 if (d.imagem) {
                     var loader = new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
@@ -1030,22 +1343,19 @@
                 var yCorpo = H / 2 - 0.12;
                 var xEsq = -W / 2 + margem, larguraTxt = W - 2 * margem;
 
-                // Só renderiza o texto nativo frontal se NÃO houver imagemPequena
                 if (!d.imagemPequena) {
                     mk('a-entity', { 'troika-text': { value: 'Ficha técnica: ' + d.ficha + '\n\n' + d.texto, color: '#ffffff', fontSize: 0.07, maxWidth: larguraTxt, lineHeight: 1.25, align: 'left', anchor: 'left', baseline: 'top' }, position: xEsq + ' ' + yCorpo + ' 0.03' }, this.grpPeq);
                     mk('a-entity', { 'troika-text': { value: 'Fabricante: ' + d.fabricante, color: d.cor, fontSize: 0.062, maxWidth: larguraTxt - 0.62 - 0.12, align: 'left', anchor: 'left', baseline: 'middle' }, position: xEsq + ' ' + (-H / 2 + 0.14) + ' 0.03' }, this.grpPeq);
                 }
 
-                // Botão "SAIBA MAIS" calibrado exatamente sobre a arte 4:3 (u = +0.3975, v = -0.4505)
-                var btnMaisW = W * 0.1885; // 0.452 m
-                var btnMaisH = H * 0.0740; // 0.133 m
-                var btnMaisX = W * 0.3975; // +0.954 m
-                var btnMaisY = -H * 0.4505; // -0.811 m
+                var btnMaisW = W * 0.1885;
+                var btnMaisH = H * 0.0740;
+                var btnMaisX = W * 0.3975;
+                var btnMaisY = -H * 0.4505;
                 this.btnMais = this.criarBotao(this.grpPeq, 'SAIBA MAIS', d.imgBtnMais, btnMaisW, btnMaisH, 0.075, btnMaisX.toFixed(3) + ' ' + btnMaisY.toFixed(3) + ' 0.04', function () {
                     if (self.vis > 0.9 && self.t < 0.05) self.expandir();
                 });
 
-                // Botão "VOLTAR" calibrado exatamente sobre a arte 16:9 (u = +0.4195, v = -0.4510)
                 var u = 0.4195, v = -0.4510, phi = u * this.arcoRad;
                 this.superficie(u, v, 1, 0.04, this.tmp);
                 this.grpGrande = mk('a-entity', {
@@ -1063,7 +1373,6 @@
                     rotation: '0 ' + (d.rotCurva - phi0 * 180 / Math.PI).toFixed(3) + ' 0', visible: 'false'
                 }, this.el);
 
-                // Só renderiza o texto nativo da curva se NÃO houver imagem 16:9
                 if (!d.imagem) {
                     var yC = d.alturaCurva / 2 - 0.16;
                     var linhasTituloC = Math.max(1, Math.ceil(d.tituloCurva.length / 50));
@@ -1071,8 +1380,8 @@
                     if (d.textoCurva) mk('a-entity', { 'troika-text': { value: d.textoCurva, color: '#ffffff', fontSize: 0.09, maxWidth: larguraC, lineHeight: 1.25, align: 'left', anchor: 'left', baseline: 'top', curveRadius: curva }, position: '0 ' + (yC - 0.2 * linhasTituloC - 0.1) + ' 0' }, this.grpTexto);
                 }
 
-                var btnMenosW = arcoLen * 0.1305; // 0.742 m
-                var btnMenosH = d.alturaCurva * 0.0740; // 0.237 m
+                var btnMenosW = arcoLen * 0.1305;
+                var btnMenosH = d.alturaCurva * 0.0740;
                 this.btnMenos = this.criarBotao(this.grpGrande, 'VOLTAR', d.imgBtnMenos, btnMenosW, btnMenosH, 0.1, '0 0 0', function () {
                     if (self.t > 0.95) self.colapsar();
                 });
@@ -1152,8 +1461,8 @@
                 if (this.grupoMalha.visible) {
                     this.atualizarMalha(this.mMoldura, 1.04, -0.02, e);
                     this.atualizarMalha(this.mFundo, 1.0, 0.0, e);
-                    if (this.mImgPeq) this.atualizarMalha(this.mImgPeq, 1.0, 0.02, 0); // 0 = mantém plana!
-                    if (this.mImg) this.atualizarMalha(this.mImg, 1.0, 0.02, e);       // e = acompanha a curva!
+                    if (this.mImgPeq) this.atualizarMalha(this.mImgPeq, 1.0, 0.02, 0);
+                    if (this.mImg) this.atualizarMalha(this.mImg, 1.0, 0.02, e);
                     
                     var fi = Math.min(Math.max((this.t - 0.45) / 0.4, 0), 1);
                     var fo = 1 - Math.min(Math.max(this.t / 0.4, 0), 1);
@@ -1208,19 +1517,12 @@
                 var raioTuboAro = 0.15;
                 var alturaAro = alturaTopoArcos + raioTuboAro; 
                 
-                // ---- CÚPULA PRINCIPAL COMO CALOTA ESFÉRICA ----
-                // O anel da base (raio = raioRotunda, altura = alturaAro) é fixo. A cúpula deixa de ser
-                // um hemisfério (altura = raio) e passa a ter altura = raioRotunda * fatorAlturaCupula.
-                // Uma calota de base 'a' e altura 'h' pertence a uma esfera de raio R = (a² + h²) / (2h),
-                // com centro em y = alturaAro + h - R e abertura (theta-length) = asin(a / R).
-                // fatorAlturaCupula = 1 reproduz o hemisfério original; 0.5 = metade da altura.
                 var fatorAlturaCupula = 0.75;
                 var alturaCupula = raioRotunda * fatorAlturaCupula;
                 var raioEsfera = (Math.pow(raioRotunda, 2) + Math.pow(alturaCupula, 2)) / (2 * alturaCupula);
                 var centroYEsfera = alturaAro + alturaCupula - raioEsfera;
                 var anguloBaseGraus = Math.asin(raioRotunda / raioEsfera) * 180 / Math.PI;
 
-                // Anel central (óculo): continua no mesmo raio horizontal, agora sobre a nova superfície
                 var raioOculus = raioRotunda * 0.25; 
                 var alturaOculus = centroYEsfera + Math.sqrt(Math.pow(raioEsfera, 2) - Math.pow(raioOculus, 2));
                 var distYOculus = alturaOculus - alturaAro;
@@ -1244,8 +1546,6 @@
 
                 var aroHorizontal = document.createElement('a-torus');
                 aroHorizontal.setAttribute('position', '0 ' + alturaAro.toFixed(3) + ' 0');
-                // +0.05 para não coincidir exatamente com a superfície da cúpula (evita
-                // z-fighting na borda inferior, mais visível depois da redução de escala)
                 aroHorizontal.setAttribute('radius', (raioRotunda + 0.05).toFixed(3));
                 aroHorizontal.setAttribute('radius-tubular', raioTuboAro.toString());
                 aroHorizontal.setAttribute('material', 'shader: flat; color: ' + this.corApagada);
@@ -1314,9 +1614,6 @@
                     exedraParede.setAttribute('open-ended', 'true');
                     grupoArq.appendChild(exedraParede);
 
-                    // Semi-cúpula da exêdra: hemisfério (theta 0..90) cortado ao meio (phi 0..180).
-                    // Com phi positivo a metade nasce no lado +z; o giro de 180° no eixo vertical
-                    // a leva para o lado da parede (-z). side: double para ser visível por dentro.
                     var exedraCupula = document.createElement('a-sphere');
                     exedraCupula.setAttribute('position', '0 ' + alturaImposta + ' 0');
                     exedraCupula.setAttribute('radius', pX.toFixed(3));
@@ -1328,11 +1625,6 @@
                     exedraCupula.setAttribute('material', 'color: #05010f; roughness: 0.9; side: double');
                     grupoArq.appendChild(exedraCupula);
 
-                    // IDENTIFICAÇÃO DA GERAÇÃO: texto flutuante em frente à região da semi-cúpula,
-                    // voltado para o salão (+z), no estilo do rótulo dos botões de teleporte
-                    // (branco com contorno preto). Está dentro de grupoArq: aparece e recolhe
-                    // junto com a exêdra. Posição: logo abaixo da superfície interna da cúpula
-                    // (em z = -3 a cúpula está a ~11,4 de altura; o texto fica em ~8 a ~10).
                     var tituloGeracao = (i === 9) ? 'TERMINAL' : conteudo.sala.toUpperCase();
                     var rotuloGeracao = document.createElement('a-entity');
                     rotuloGeracao.setAttribute('troika-text', 'value: ' + tituloGeracao + '; color: #ffffff; align: center; fontSize: 0.95; maxWidth: 8; outlineWidth: 0.035; outlineColor: #000000');
@@ -1376,8 +1668,6 @@
                     faixaDir.setAttribute('material', 'shader: flat; color: ' + corGrossa);
                     grupoArq.appendChild(faixaDir);
 
-                    // Nervura = arco de círculo máximo da esfera da cúpula, entre a elevação do anel da
-                    // base (90 - anguloBaseGraus) e a do anel central (acos(raioOculus / raioEsfera)).
                     var elevBaseGraus = 90 - anguloBaseGraus;
                     var elevOculusGraus = Math.acos(raioOculus / raioEsfera) * 180 / Math.PI;
                     var arcoGrausNervura = elevOculusGraus - elevBaseGraus; 
@@ -1387,7 +1677,7 @@
                     arcoNervura.setAttribute('radius', raioEsfera.toFixed(3)); 
                     arcoNervura.setAttribute('radius-tubular', '0.06'); 
                     arcoNervura.setAttribute('arc', arcoGrausNervura.toFixed(2)); 
-                    arcoNervura.setAttribute('rotation', '0 72 ' + elevBaseGraus.toFixed(3)); // roll = onde o arco começa
+                    arcoNervura.setAttribute('rotation', '0 72 ' + elevBaseGraus.toFixed(3));
                     arcoNervura.setAttribute('material', 'shader: flat; color: ' + corGrossa);
                     arcoNervura.setAttribute('segments-tubular', '42');
                     grupoArq.appendChild(arcoNervura);
@@ -1507,8 +1797,6 @@
 
                     var grupoCont = document.createElement('a-entity');
                     grupoCont.setAttribute('position', '0 0 ' + pZ.toFixed(3));
-                    // O terminal (i = 9) fica sempre visível durante o escape room; os demais
-                    // grupos de conteúdo só aparecem quando o totem da geração acende.
                     grupoCont.setAttribute('scale', i === 9 ? '1 1 1' : '0 0 0');
 
                     if (i < 9) {
@@ -1527,10 +1815,6 @@
                             var topo = document.createElement('a-box'); topo.setAttribute('position', '0 1.22 0'); topo.setAttribute('width', '1.05'); topo.setAttribute('height', '0.06'); topo.setAttribute('depth', '1.05'); topo.setAttribute('material', 'shader: flat; color: ' + corNeon); ped.appendChild(topo);
                             var raioEsq = document.createElement('a-circle'); raioEsq.setAttribute('position', '0 0.02 2'); raioEsq.setAttribute('radius', '2.5'); raioEsq.setAttribute('scale', '1 1.5 1'); raioEsq.setAttribute('rotation', '-90 0 0'); raioEsq.setAttribute('material', 'shader: flat; color: #00fff2; opacity: 0.12; transparent: true'); ped.appendChild(raioEsq);
 
-                            // Modelo 3D do console, quando existir (ex.d.modelo). O pedestal (base
-                            // + topo) termina em y=1.25; o modelo é apoiado logo acima disso.
-                            // ESCALA_MODELO_CONSOLE é um valor estimado (o glTF não traz unidades
-                            // reais) — ajuste-o aqui depois de ver o resultado no navegador/HMD.
                             if (ex.d.modelo) {
                                 var escalaMod = ex.d.escalaModelo || '0.25 0.25 0.25';
                                 var rotacaoMod = ex.d.rotacaoModelo || '0 0 0';
@@ -1550,14 +1834,8 @@
                                 ped.appendChild(console3d);
                             }
                             
-                            // ==========================================
-                            // PLACA DE IDENTIFICAÇÃO FIXA (não reativa): inclinada 45° na borda do pedestal,
-                            // com o nome do console. O topo da placa encosta na borda superior frontal do
-                            // pedestal (y=1.25, z=0.525) e ela desce para a frente, inclinada 45°, com a
-                            // face voltada para cima e para o visitante (+z do pedestal).
-                            // ==========================================
-                            var compPlaca = 1.0, altPlaca = 0.36;                      // largura x comprimento na inclinação
-                            var yCentroPlaca = 1.25 - (altPlaca / 2) * Math.SQRT1_2;   // centro: topo menos meia altura projetada
+                            var compPlaca = 1.0, altPlaca = 0.36;
+                            var yCentroPlaca = 1.25 - (altPlaca / 2) * Math.SQRT1_2;
                             var zCentroPlaca = 0.525 + (altPlaca / 2) * Math.SQRT1_2;
                             var placaNome = document.createElement('a-entity');
                             placaNome.setAttribute('position', '0 ' + yCentroPlaca.toFixed(3) + ' ' + zCentroPlaca.toFixed(3));
@@ -1579,16 +1857,10 @@
                             placaNome.appendChild(placaTexto);
                             ped.appendChild(placaNome);
 
-                            // ==========================================
-                            // PAINEL EXPANSIVEL (placa pequena <-> tela curva 16:9, mesmo elemento)
-                            // Pequeno: ao lado do pedestal (y=2.9 no espaço do grupo).
-                            // Curvo: na parede da exêdra, centrado em y=3.2, girado como o pedestal.
-                            // A imagem (ex.d.imagem) é a placa 16:9 pronta; sem ela, usa placeholder.
-                            // ==========================================
                             var painelEl = document.createElement('a-entity');
                             painelEl.setAttribute('painel-expansivel', {
                                 cor: corNeon,
-                                imagemPequena: ex.d.imagemPequena || '',   //Adicionada imagem pequena
+                                imagemPequena: ex.d.imagemPequena || '',
                                 imagem: ex.d.imagem || '',
                                 titulo: ex.d.titulo,
                                 anos: ex.d.anos || '',
@@ -1598,16 +1870,17 @@
                                 texto: ex.d.texto,
                                 tituloCurva: (ex.d.curva && ex.d.curva.titulo) || '',
                                 textoCurva: (ex.d.curva && ex.d.curva.texto) || '',
-                                rot: ex.rot,              // giro do pedestal e da placa pequena
-                                rotCurva: ex.rotCurva,    // giro da tela curva (posição ao longo da parede)
+                                rot: ex.rot,
+                                rotCurva: ex.rotCurva,
                                 px: ex.x, pz: ex.z, pyPequeno: 3.3,
                                 raio: pX - 0.15
                             });
                             grupoCont.appendChild(painelEl);
-                            ped.painelRef = painelEl; // o trigger de proximidade controla este painel
+                            ped.painelRef = painelEl;
 
                             ped.setAttribute('painel-proximidade', ''); 
                             grupoCont.appendChild(ped);
+                            window.PEDESTAIS_COLISAO.push(ped);
                         });
 
                         var totemArcade = document.createElement('a-entity');
@@ -1652,8 +1925,6 @@
 
                     ala.appendChild(grupoCont);
 
-                    // Exêdra do terminal (i = 9): piso, borda da plataforma e listra da parede
-                    // ficam sempre acesos, mesmo com o puzzle apagado.
                     if (i === 9) {
                         exedraChao.setAttribute('piso-neon', 'cor', corNeon);
                         bordaPlataforma.setAttribute('material', 'color', corNeon);
@@ -1673,7 +1944,6 @@
 
                 this.atualizarPulsos();
 
-                // Pergunta 1 no jumbotron desde o início (ligada às senhas, não ao totem 9)
                 var sceneEl = this.el.sceneEl;
                 if (sceneEl.hasLoaded) this.atualizarJumbotron();
                 else sceneEl.addEventListener('loaded', function () { self.atualizarJumbotron(); });
@@ -1683,8 +1953,6 @@
                 var self = this;
                 
                 var estante = document.createElement('a-entity');
-                // +1.8: mesma distância do centro da exêdra de antes (era -1.8, lado da parede),
-                // agora entre o centro da exêdra e o centro do salão.
                 estante.setAttribute('position', '0 0.1 1.8'); 
                 estante.setAttribute('rotation', '0 180 0'); 
                 
@@ -1780,7 +2048,7 @@
             },
 
             processarLightsOut: function(indexApertado) {
-                if (window.menuInicialAberto) return; // menu aberto: ambiente oculto, ignora cliques
+                if (window.menuInicialAberto) return;
                 if (this.terminalStep >= 4) {
                     var wp = PONTOS_TELEPORTE[indexApertado].sala;
                     var iAla = indexApertado;
@@ -1811,8 +2079,6 @@
                 var acessoTotal = this.terminalStep >= 4;
                 if (props.rotulo) props.rotulo.setAttribute('visible', acessoTotal);
 
-                // (O jumbotron não depende mais do totem 9: ver atualizarJumbotron(), ligado às senhas.)
-
                 if (props.timerID) clearTimeout(props.timerID);
 
                 if(ligado) {
@@ -1836,7 +2102,6 @@
                     }, 600);
                     
                 } else {
-                    // idx 9 (exêdra do terminal) mantém piso, borda e listra acesos
                     var corFixa = (idx === 9) ? props.corOriginal : this.corApagada;
                     props.pisoCirc.setAttribute('piso-neon', 'cor', corFixa); 
                     props.bordaPlat.setAttribute('material', 'color', corFixa);
@@ -1882,7 +2147,7 @@
                         this.terminalStep++;
                         this.inputAtual = "";
                         
-                        this.atualizarJumbotron(); // próxima pergunta (ou padrão, se acesso total)
+                        this.atualizarJumbotron();
 
                         if(this.terminalStep === 4) {
                             this.textoDisplay.setAttribute('troika-text', 'value: ACESSO TOTAL!\nSISTEMA ONLINE\n[ C ] P/ REINICIAR; color: #39ff14; align: center; fontSize: 0.045');
@@ -1896,8 +2161,6 @@
                         } else {
                             this.textoDisplay.setAttribute('troika-text', 'value: SENHA ACEITA!\nREINICIANDO...; color: #39ff14; align: center; fontSize: 0.055');
                             this.textoDisplay.setAttribute('position', '0 0 0.01');
-                            // Recolhe os elementos NA HORA em que a senha é aceita (antes esperava 2,5 s,
-                            // e o terminal já mostrava a próxima senha com o ambiente ainda aberto).
                             for(var a = 0; a < 10; a++) {
                                 if(this.lightsOutState[a]) {
                                     this.lightsOutState[a] = false;
@@ -1955,8 +2218,6 @@
                 }, 2000);
             },
 
-            // Jumbotron ligado às SENHAS (terminalStep): mostra a pergunta da etapa atual numa face
-            // (mapaEnigmas) e o conteúdo padrão nas demais; com acesso total, tudo volta ao padrão.
             atualizarJumbotron: function() {
                 var self = this;
                 var acessoTotal = this.terminalStep >= 4;
@@ -2012,12 +2273,12 @@
                     this.aplicarEstadoVisual(a, false);
                 }
 
-                this.atualizarJumbotron(); // volta à pergunta 1 (terminalStep = 0)
+                this.atualizarJumbotron();
 
                 teleportarComBlink(0, 0, 8 * window.ESCALA_MUNDO, 0, function() {
                     esconderSalas();
                     abrirMenuInicial();
-                }, true); // true: volta olhando de frente para o menu (também no óculos)
+                }, true);
 
                 this.atualizarPulsos();
             }
@@ -2051,7 +2312,6 @@
                 </a-entity>
             </a-entity>
 
-            <!-- altura do anel amarelo mais baixo da cúpula principal (alturaAro = 6 + 6,18 + 0,25 ≈ 12,43) -->
             <a-entity position="0 12.43 0">
                 <a-box width="5.8" height="4.5" depth="5.8" color="#080810"></a-box>
 
@@ -2104,11 +2364,6 @@
         <a-light type="ambient" color="#3a3550" intensity="0.7"></a-light>
         <a-light type="point" intensity="0.9" position="0 8 0" color="#ffffff" distance="60"></a-light>
 
-        <!-- ==========================================
-             MENU INICIAL EM VR (mouse no desktop, laser no óculos)
-             Fica no espaço do mundo (fora de #ambiente-museu, que tem escala 0.5),
-             diante do ponto de partida do jogador (rig em 0 0 4, olhando para -z).
-             ========================================== -->
         <a-entity id="menu-inicial-vr">
             <a-circle radius="2.4" rotation="-90 0 0" position="0 0.01 3.2" material="shader: flat; color: #0a0a14"></a-circle>
             <a-torus radius="2.4" radius-tubular="0.012" rotation="90 0 0" position="0 0.02 3.2" segments-tubular="48" material="shader: flat; color: #00fff2"></a-torus>
@@ -2135,15 +2390,14 @@
                     </a-plane>
                 </a-entity>
 
-                <!-- Espaço reservado para os agradecimentos (a definir): adicione aqui um
-                     <a-entity troika-text="value: ...; fontSize: 0.07; align: center; maxWidth: 2.7" position="0 -0.82 0.02"> -->
                 <a-entity id="menu-rodape" position="0 -0.82 0.02"></a-entity>
             </a-entity>
         </a-entity>
 
-        <a-entity id="rig" position="0 0 4" movement-controls="speed: 0.2; enabled: false" vertical-movement rastreador-coords>
+        <a-entity id="rig" position="0 0 4" locomocao-frente="velocidade: 1.3; fatorLateral: 0.1; fatorRe: 0.05; enabled: false" colisao-ambiente="raioCentro: 3.95; raioPilar: 0.85; raioPedestal: 2.30; margemParede: 0.55" vertical-movement rastreador-coords>
             <a-camera id="camera-jogador" position="0 1.6 0" look-controls="enabled: false" wasd-controls="enabled: false">
                 <a-sphere id="blink" blink-fade radius="0.4" segments-width="12" segments-height="8" material="shader: flat; color: #000000; side: back; transparent: true; opacity: 0; depthTest: false; depthWrite: false"></a-sphere>
+                <a-plane id="vinheta" vinheta-conforto="opacidadeMax: 0.82" position="0 0 -0.22" width="0.8" height="0.8"></a-plane>
                 <a-ring id="mouse-cursor" mouse-cursor-tracker radius-inner="0.015" radius-outer="0.025" color="#00fff2" material="shader: flat; opacity: 0.8"></a-ring>
             </a-camera>
             <a-entity laser-controls="hand: left" raycaster="far: 10; objects: .interactable" line="color: #00fff2; opacity: 0.6"></a-entity>
